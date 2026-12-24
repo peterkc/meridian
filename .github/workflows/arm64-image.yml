@@ -16,8 +16,8 @@ jobs:
       contents: read
       packages: write
     env:
-      SOURCE: 7240bd2f8fd8a9e83f0c648fdf0dfe581c915a2c
-      IMAGE: ghcr.io/peterkc/meridian:1.101.0-pk.7240bd2f
+      SOURCE: e0ce53af46d5934e522bd68a7099695c03881489
+      IMAGE: ghcr.io/peterkc/meridian:1.101.0-pk.e0ce53af
       CLAUDE_CODE_VERSION: 2.1.358
     steps:
       - name: Fetch the pinned source commit
