@@ -33,7 +33,7 @@ export function thinkingCompatibilityError(
   thinking?: { type: string; display?: string },
 ): string | undefined {
   const normalized = normalizeModel(resolvedModel)
-  if (isAdaptiveOnly56Model(normalized)) {
+  if (normalized && ADAPTIVE_ONLY_56_MODEL.test(normalized)) {
     if (thinking && thinking.type !== "adaptive") {
       return `${normalized} requires adaptive thinking. Omit thinking or use thinking.type: adaptive with effort.`
     }

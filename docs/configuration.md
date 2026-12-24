@@ -118,7 +118,7 @@ Environment variables, endpoints, authentication, SDK feature toggles, passthrou
 
 Request `claude-opus-5-6` or `claude-sonnet-5-6` explicitly. Both have a native
 1M context window, support up to 128K output tokens, and require Claude Code
-**2.1.354 or newer** (the bundled floor). Select a compatible executable in
+**2.1.354 or newer** (the bundled floor is 2.1.358). Select a compatible executable in
 Settings or via `MERIDIAN_CLAUDE_PATH` if using an older system binary. The bare
 `opus` and `sonnet` aliases remain on 5.5. Thinking is always-on adaptive with
 a default effort of `medium` (`low`, `medium`, `high`, `xhigh`, or `max`);

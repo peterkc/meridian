@@ -281,6 +281,21 @@ describe("per-adapter thinking setting — explicit \"disabled\" is authoritativ
     }
   })
 
+  it("treats Prime's header-supplied disabled as omitted on an opus alias pinned to 5.6", async () => {
+    const saved = process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
+    try {
+      process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = "claude-opus-5-6"
+      const response = await post(createTestApp(), { ...BASE_BODY, model: "opus" },
+        { ...PRIME, "x-opencode-thinking": JSON.stringify({ type: "disabled" }) })
+      expect(response.status).toBe(200)
+      expect((capturedOptions.env as Record<string, string>).ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6")
+      expect(capturedOptions.thinking).toBeUndefined()
+    } finally {
+      if (saved === undefined) delete process.env.ANTHROPIC_DEFAULT_OPUS_MODEL
+      else process.env.ANTHROPIC_DEFAULT_OPUS_MODEL = saved
+    }
+  })
+
   it("keeps Prime's adaptive or omitted thinking and effort on 5.6", async () => {
     for (const thinking of [{ type: "adaptive" }, undefined]) {
       capturedOptions = {}
