@@ -58,7 +58,9 @@ Contract*, *Cancellation Contract*; public routes and headers are in
   stay on 5.5. Both `server.ts` and `buildQueryOptions` share
   `thinkingCompatibilityError` in `haikuCompatibility.ts`, rejecting disabled or
   manual thinking before SDK dispatch for these adaptive-only models rather than
-  silently changing the requested behaviour. Sonnet 5.6 list pricing uses its
+  silently changing the requested behaviour. The `prime` adapter alone treats a
+  client's `disabled` as omitted and logs it, because Prime sends it on every
+  model for goal drafts and tree summaries. Sonnet 5.6 list pricing uses its
   0.05× cache read rate ($0.10/MTok) instead of Sonnet 5.5's 0.10× rate.
 
 - **Build provenance reads never refresh the checkout's Git index on disk.** Git status still detects staged and working-tree changes, but a killed provenance reader cannot leave an optional index lock behind for other Git operations.

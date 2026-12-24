@@ -264,6 +264,77 @@ describe("per-adapter thinking setting — explicit \"disabled\" is authoritativ
     }
   })
 
+  // Prime's /goal draft and /tree summary send "disabled" on every model.
+  const PRIME = { "x-meridian-agent": "prime" }
+  const ADAPTIVE_ONLY = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-6[1m]", "claude-sonnet-5-6-20261221"]
+
+  it("treats Prime's disabled thinking as omitted on adaptive-only 5.6 models", async () => {
+    for (const stream of [false, true]) {
+      for (const model of ADAPTIVE_ONLY) {
+        capturedOptions = {}
+        const response = await post(createTestApp(), { ...BASE_BODY, model, stream, thinking: { type: "disabled" } }, PRIME)
+        expect(response.status).toBe(200)
+        await response.text()
+        expect(Object.keys(capturedOptions).length).toBeGreaterThan(0)
+        expect(capturedOptions.thinking).toBeUndefined()
+      }
+    }
+  })
+
+  it("keeps Prime's adaptive or omitted thinking and effort on 5.6", async () => {
+    for (const thinking of [{ type: "adaptive" }, undefined]) {
+      capturedOptions = {}
+      const response = await post(createTestApp(), { ...BASE_BODY, model: "claude-opus-5-6", effort: "high", thinking }, PRIME)
+      expect(response.status).toBe(200)
+      expect(capturedOptions.thinking).toEqual(thinking)
+      expect(capturedOptions.effort).toBe("high")
+    }
+  })
+
+  it("leaves Prime's disabled thinking alone on other models", async () => {
+    for (const model of ["claude-opus-5-5", "claude-haiku-4-5-20251001"]) {
+      capturedOptions = {}
+      const response = await post(createTestApp(), { ...BASE_BODY, model, thinking: { type: "disabled" } }, PRIME)
+      expect(response.status).toBe(200)
+      expect(capturedOptions.thinking).toEqual({ type: "disabled" })
+    }
+    capturedOptions = {}
+    const haiku = await post(createTestApp(), { ...BASE_BODY, model: "claude-haiku-5-5", thinking: { type: "disabled" } }, PRIME)
+    expect(haiku.status).toBe(400)
+    expect(capturedOptions).toEqual({})
+  })
+
+  it("still rejects disabled from other adapters and manual thinking from Prime on 5.6", async () => {
+    for (const model of ["claude-opus-5-6", "claude-sonnet-5-6"]) {
+      for (const [headers, thinking] of [
+        [{}, { type: "disabled" }],
+        [{ "x-meridian-agent": "pi" }, { type: "disabled" }],
+        [PRIME, { type: "enabled", budgetTokens: 4096 }],
+      ] as const) {
+        const response = await post(createTestApp(), { ...BASE_BODY, model, thinking }, headers)
+        expect(response.status).toBe(400)
+        expect(capturedOptions).toEqual({})
+      }
+    }
+  })
+
+  it("still rejects 5.6 when the operator or beta stripping disables Prime's thinking", async () => {
+    const request = { ...BASE_BODY, model: "claude-opus-5-6", thinking: { type: "disabled" } }
+    explicitThinking = "disabled"
+    expect((await post(createTestApp(), request, PRIME)).status).toBe(400)
+    explicitThinking = undefined
+    const saved = process.env.MERIDIAN_BETA_POLICY
+    try {
+      process.env.MERIDIAN_BETA_POLICY = "strip-all"
+      const response = await post(createTestApp(), request, { ...PRIME, "anthropic-beta": "interleaved-thinking-2025-05-14" })
+      expect(response.status).toBe(400)
+    } finally {
+      if (saved === undefined) delete process.env.MERIDIAN_BETA_POLICY
+      else process.env.MERIDIAN_BETA_POLICY = saved
+    }
+    expect(capturedOptions).toEqual({})
+  })
+
   it("\"adaptive\" applies as a default only when the client sent nothing", async () => {
     explicitThinking = "adaptive"
     defaultThinking = "adaptive"

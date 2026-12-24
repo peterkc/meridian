@@ -123,8 +123,9 @@ Settings or via `MERIDIAN_CLAUDE_PATH` if using an older system binary. The bare
 `opus` and `sonnet` aliases remain on 5.5. Thinking is always-on adaptive with
 a default effort of `medium` (`low`, `medium`, `high`, `xhigh`, or `max`);
 Meridian refuses `disabled` and manual `enabled` thinking with HTTP 400 before
-SDK dispatch. Disable any per-adapter override that forces thinking off or sets
-a manual budget. API list pricing is $4/$20 per million tokens with $0.20 cache
+SDK dispatch. The `prime` adapter is the one exception: a `disabled` sent by the
+client is treated as omitted. Disable any per-adapter override that forces
+thinking off or sets a manual budget. API list pricing is $4/$20 per million tokens with $0.20 cache
 reads (0.05× input) for Opus 5.6 and $2/$10 with $0.10 cache reads (0.05×
 input) for Sonnet 5.6. See the
 [Opus](https://platform.claude.com/docs/en/models/opus-5-6/migration-guide)

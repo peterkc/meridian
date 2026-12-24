@@ -122,7 +122,7 @@ import {
   isCompactionNoteEnabled,
   type Compaction,
 } from "./compactionNote"
-import { thinkingCompatibilityError } from "./haikuCompatibility"
+import { isAdaptiveOnly56Model, thinkingCompatibilityError } from "./haikuCompatibility"
 import { PASSTHROUGH_DENY_REASON } from "./passthroughDenial"
 import { exec as execCallback } from "child_process"
 import { promisify } from "util"
@@ -4339,6 +4339,18 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
             plog(`[PROXY] ${requestMeta.requestId} ignoring malformed x-opencode-thinking header: ${e instanceof Error ? e.message : String(e)}`)
           }
         }
+        const resolvedThinkingModel = model === "opus" || model === "opus[1m]"
+          ? resolvedOpusModel
+          : model === "sonnet" || model === "sonnet[1m]"
+            ? resolvedSonnetModel
+            : resolvedHaikuModel()
+        // NOTE: Prime-specific. Its /goal draft and /tree summary send
+        // "disabled", which adaptive-only models reject, so treat the client's
+        // thinking as omitted. Operator settings below still apply.
+        if (adapterBase === "prime" && thinking?.type === "disabled" && isAdaptiveOnly56Model(resolvedThinkingModel)) {
+          thinking = undefined
+          plog(`[PROXY] ${requestMeta.requestId} client thinking disabled treated as omitted (${resolvedThinkingModel} requires adaptive)`)
+        }
         // SDK feature toggles — resolved once per request for use in thinking
         // defaults, settingSources, and buildQueryOptions below.
         const { getFeaturesForAdapter, getExplicitThinking } = require("./sdkFeatures") as typeof import("./sdkFeatures")
@@ -4460,11 +4472,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
         }
         // Thinking Passthrough forwards the blocks, so default them to readable.
         thinking = passthroughThinking(thinking, sdkFeatures.thinkingPassthrough)
-        const resolvedThinkingModel = model === "opus" || model === "opus[1m]"
-          ? resolvedOpusModel
-          : model === "sonnet" || model === "sonnet[1m]"
-            ? resolvedSonnetModel
-            : resolvedHaikuModel()
         const thinkingError = thinkingCompatibilityError(resolvedThinkingModel, thinking)
         if (thinkingError) {
           if (options.priorityAttemptExposure) options.priorityAttemptExposure.rejectedBeforeSdk = true
