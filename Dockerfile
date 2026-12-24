@@ -10,8 +10,10 @@ COPY package.json bun.lock* ./
 # loader paths) — yields ENOENT despite the file being present. The
 # install is performed in the runtime stage instead so it matches the
 # runtime libc.
+# --libc='*': bun.lock records the libc of the claude-code native packages, so
+# a plain install on this glibc stage skips the musl one the runtime needs.
 RUN --mount=type=cache,target=/root/.bun \
-    bun install --ignore-scripts
+    bun install --ignore-scripts --libc='*'
 
 COPY tsconfig.json* ./
 COPY bin/ ./bin/
