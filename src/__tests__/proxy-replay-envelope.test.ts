@@ -200,24 +200,54 @@ describe("bounded fresh replay", () => {
           await res.text()
           expect(res.status).toBe(200)
           expect(capturedOptions.map(options => options.model)).toEqual([`${fixture.alias}[1m]`, fixture.alias])
+          expect(capturedOptions[1].env[`ANTHROPIC_DEFAULT_${fixture.alias.toUpperCase()}_MODEL`]).toBe(fixture.model)
           expect(capturedPromptTexts[1]!.includes("were omitted from this replay")).toBe(fixture.trimmed)
           if (fixture.trimmed) expect(estimateTokens(capturedPromptTexts[1])).toBeLessThanOrEqual(replayBudgetFor("opus"))
           else expect(capturedPromptTexts[1]).toBe(capturedPromptTexts[0]!)
         })
       }
 
-      it(`still shrinks on context overflow after the ${error} fallback (stream=${streaming})`, async () => {
+      for (const overflow of [
+        "Prompt is too long",
+        "Prompt is too long: 250000 tokens > 200000 maximum",
+        "Prompt is too long: 1200000 tokens > 200000 maximum",
+      ]) {
+        it(`shrinks on "${overflow}" after the ${error} fallback (stream=${streaming})`, async () => {
+          spyOn(models, "mapModelToClaudeModel").mockReturnValue("sonnet[1m]")
+          queuedErrors = [error, overflow]
+          const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
+          const res = await post(app, history(), {}, streaming, "claude-sonnet-5-6")
+          await res.text()
+          expect(res.status).toBe(200)
+          expect(capturedPromptTexts).toHaveLength(3)
+          expect(capturedPromptTexts[1]).not.toContain("were omitted from this replay")
+          expect(capturedPromptTexts[2]).toContain("were omitted from this replay")
+          expect(estimateTokens(capturedPromptTexts[2])).toBeLessThan(estimateTokens(capturedPromptTexts[1]))
+        })
+      }
+
+      it(`keeps an overflow's reduction through the ${error} fallback (stream=${streaming})`, async () => {
         spyOn(models, "mapModelToClaudeModel").mockReturnValue("sonnet[1m]")
-        queuedErrors = [error, "Prompt is too long: 1200000 tokens > 200000 maximum"]
+        queuedErrors = ["Prompt is too long: 1200000 tokens > 200000 maximum", error]
         const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
         const res = await post(app, history(), {}, streaming, "claude-sonnet-5-6")
         await res.text()
         expect(res.status).toBe(200)
-        expect(capturedPromptTexts).toHaveLength(3)
-        expect(capturedPromptTexts[1]).not.toContain("were omitted from this replay")
-        expect(capturedPromptTexts[2]).toContain("were omitted from this replay")
+        expect(capturedOptions.map(options => options.model)).toEqual(["sonnet[1m]", "sonnet[1m]", "sonnet"])
+        expect(capturedPromptTexts[1]).toContain("were omitted from this replay")
+        expect(capturedPromptTexts[2]!.length).toBeLessThanOrEqual(capturedPromptTexts[1]!.length)
       })
     }
+
+    it(`does not retry again once an overflow leaves only an oversized live message (stream=${streaming})`, async () => {
+      overflowFailures = 3
+      const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
+      const res = await post(app, [...history(), { role: "user", content: "я".repeat(600_000) }], {}, streaming, "claude-sonnet-5-6")
+      const body = await res.text()
+      expect(capturedPrompts).toHaveLength(2)
+      if (!streaming) expect(res.status).toBe(400)
+      else expect(body).toContain("error")
+    })
   }
 
   for (const streaming of [false, true]) {
