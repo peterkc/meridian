@@ -17,6 +17,7 @@ import { resetExtendedContextUnavailable } from "../proxy/models"
 import * as models from "../proxy/models"
 let capturedPrompts: any[] = []
 let overflowFailures = 0
+let queuedErrors: string[] = []
 let overflowMessage = "Claude Code returned an error result: Prompt is too long"
 let capturedPromptTexts: string[] = []
 let capturedOptions: any[] = []
@@ -55,6 +56,8 @@ installSdkMock(() => ({
         for await (const input of opts.prompt) inputs.push(input)
         capturedPromptTexts.push(JSON.stringify(inputs))
       }
+      const queued = queuedErrors.shift()
+      if (queued) throw new Error(queued)
       if (overflowFailures > 0) {
         overflowFailures--
         throw new Error(overflowMessage)
@@ -113,6 +116,7 @@ describe("bounded fresh replay", () => {
     await clearSessionCache()
     capturedPrompts = []
     overflowFailures = 0
+    queuedErrors = []
     overflowMessage = "Claude Code returned an error result: Prompt is too long"
     capturedPromptTexts = []
     capturedOptions = []
@@ -178,20 +182,43 @@ describe("bounded fresh replay", () => {
     }
   }
 
-  it("rebudgets claude-opus-5-6 to 200k when downgraded from opus[1m] after extra usage error", async () => {
-    overflowFailures = 1
-    overflowMessage = "extra usage required for 1m"
-    const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
-    const res = await post(app, history(), {}, false, "claude-opus-5-6")
-    expect(res.status).toBe(200)
-    expect(capturedPrompts).toHaveLength(2)
-    expect(capturedOptions[0].model).toBe("opus[1m]")
-    expect(capturedOptions[1].model).toBe("opus")
-    expect(capturedOptions[1].env.ANTHROPIC_DEFAULT_OPUS_MODEL).toBe("claude-opus-5-6")
-    expect(estimateTokens(capturedPromptTexts[0])).toBeGreaterThan(replayBudgetFor("opus"))
-    expect(estimateTokens(capturedPromptTexts[1])).toBeLessThanOrEqual(replayBudgetFor("opus"))
-    expect(capturedPromptTexts[1]).toContain("were omitted from this replay")
-  })
+  for (const streaming of [false, true]) {
+    for (const error of ["rate limit exceeded", "extra usage required for 1m"]) {
+      for (const fixture of [
+        { model: "claude-sonnet-5-6", alias: "sonnet", disabled: false, trimmed: false },
+        { model: "claude-opus-5-6", alias: "opus", disabled: false, trimmed: false },
+        { model: "claude-opus-5-5", alias: "opus", disabled: false, trimmed: true },
+        { model: "claude-sonnet-5-6", alias: "sonnet", disabled: true, trimmed: true },
+        { model: "claude-opus-5-6", alias: "opus", disabled: true, trimmed: true },
+      ] as const) {
+        it(`budgets the ${error} fallback from the served model ${JSON.stringify(fixture)} (stream=${streaming})`, async () => {
+          if (fixture.disabled) process.env.CLAUDE_CODE_DISABLE_1M_CONTEXT = "1"
+          spyOn(models, "mapModelToClaudeModel").mockReturnValue(`${fixture.alias}[1m]`)
+          queuedErrors = [error]
+          const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
+          const res = await post(app, history(), {}, streaming, fixture.model)
+          await res.text()
+          expect(res.status).toBe(200)
+          expect(capturedOptions.map(options => options.model)).toEqual([`${fixture.alias}[1m]`, fixture.alias])
+          expect(capturedPromptTexts[1]!.includes("were omitted from this replay")).toBe(fixture.trimmed)
+          if (fixture.trimmed) expect(estimateTokens(capturedPromptTexts[1])).toBeLessThanOrEqual(replayBudgetFor("opus"))
+          else expect(capturedPromptTexts[1]).toBe(capturedPromptTexts[0]!)
+        })
+      }
+
+      it(`still shrinks on context overflow after the ${error} fallback (stream=${streaming})`, async () => {
+        spyOn(models, "mapModelToClaudeModel").mockReturnValue("sonnet[1m]")
+        queuedErrors = [error, "Prompt is too long: 1200000 tokens > 200000 maximum"]
+        const { app } = createProxyServer({ port: 0, host: "127.0.0.1" })
+        const res = await post(app, history(), {}, streaming, "claude-sonnet-5-6")
+        await res.text()
+        expect(res.status).toBe(200)
+        expect(capturedPromptTexts).toHaveLength(3)
+        expect(capturedPromptTexts[1]).not.toContain("were omitted from this replay")
+        expect(capturedPromptTexts[2]).toContain("were omitted from this replay")
+      })
+    }
+  }
 
   for (const streaming of [false, true]) {
     for (const fixture of [

@@ -4237,7 +4237,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
           ? envOverrides?.ANTHROPIC_DEFAULT_HAIKU_MODEL ?? profileEnv.ANTHROPIC_DEFAULT_HAIKU_MODEL
           : undefined
         const disable1mContext = (envOverrides?.CLAUDE_CODE_DISABLE_1M_CONTEXT ?? profileEnv.CLAUDE_CODE_DISABLE_1M_CONTEXT) === "1"
-        let extendedContextDowngraded = false
         const profileCredentialStore = credentialStoreForProfile(profile)
 
         // Drops transport metadata some clients pass through `system`.
@@ -5421,7 +5420,7 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
       // replay budgeting or rendering so withheld results neither drop history
       // nor overflow the live turn, while fresh replays stay consistent per turn.
       const toolResultLimits = resolveToolResultLimits(
-        contextWindowFor(model, resolvedBudgetModel(), disable1mContext || extendedContextDowngraded),
+        contextWindowFor(model, resolvedBudgetModel(), disable1mContext),
       )
       const toolLimitsActive = isToolResultLimitsActive(toolResultLimits)
       const cappedToolResults = toolLimitsActive
@@ -5453,7 +5452,7 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
       const freshReplay = !isResume && !resumeSessionId
       // Client usage describes its resumed context, not the fresh transcript;
       // derive replay capacity from the actual SDK model's window instead.
-      const modelReplayBudget = () => replayBudgetFor(model, resolvedBudgetModel(), disable1mContext || extendedContextDowngraded)
+      const modelReplayBudget = () => replayBudgetFor(model, resolvedBudgetModel(), disable1mContext)
       let currentReplayBudget = modelReplayBudget()
       let replayTrimRetries = 0
       let replayOmittedMessages = 0
@@ -5799,8 +5798,8 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
 
       function rebudgetReplay(reason: string): void {
         if (!freshReplay) return
-        // Stripping [1m] changes capacity, not only billing: the previously
-        // valid replay must fit the smaller window before another SDK call.
+        // Stripping [1m] shrinks capacity unless the pinned model is natively
+        // 1M: the replay must fit that window before another SDK call.
         currentReplayBudget = modelReplayBudget()
         trimReplay(replayTrimRetries, reason)
         rebuildReplayPrompt()
@@ -6579,7 +6578,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
                   if (isExtraUsageRequiredError(errMsg) && hasExtendedContext(model)) {
                     const from = model
                     model = stripExtendedContext(model)
-                    extendedContextDowngraded = true
                     rebudgetReplay("extra_usage_required")
                     recordExtendedContextUnavailable(profile.id)
                     claudeLog("upstream.context_fallback", {
@@ -6654,7 +6652,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
                     if (hasExtendedContext(model)) {
                       const from = model
                       model = stripExtendedContext(model)
-                      extendedContextDowngraded = true
                       rebudgetReplay("rate_limit")
                       // Bench [1m] until the window resets. Without this the next
                       // request maps straight back to [1m], so one rate limit costs
@@ -8264,7 +8261,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
                     if (isExtraUsageRequiredError(errMsg) && hasExtendedContext(model)) {
                       const from = model
                       model = stripExtendedContext(model)
-                      extendedContextDowngraded = true
                       rebudgetReplay("extra_usage_required")
                       recordExtendedContextUnavailable(profile.id)
                       claudeLog("upstream.context_fallback", {
@@ -8337,7 +8333,6 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
                       if (hasExtendedContext(model)) {
                         const from = model
                         model = stripExtendedContext(model)
-                        extendedContextDowngraded = true
                         rebudgetReplay("rate_limit")
                         // Bench [1m] until the window resets. Without this the next
                         // request maps straight back to [1m], so one rate limit costs
