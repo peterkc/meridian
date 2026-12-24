@@ -96,7 +96,7 @@ export type {
 // transforms through the same runner meridian uses internally.
 export { runTransformHook, runObserveHook, buildPipeline, createRequestContext } from "./transform"
 import { claudeLog } from "../logger"
-import { contextWindowFor, estimateTokens, replayBudgetFor, trimReplayHistory } from "./replayBudget"
+import { contextWindowFor, replayBudgetFor, trimReplayHistory } from "./replayBudget"
 import {
   capClientToolResults,
   formatBytes,
@@ -5813,13 +5813,9 @@ function createProxyServerWithAuthOwner(config: Partial<ProxyConfig>, authOwner:
         // that history, and replay recovery must not silently replace a resume.
         if (!freshReplay || replayTrimRetries >= 2 || extractSdkTermination(errMsg).reason !== "context_overflow") return false
         const counts = errMsg.match(/(\d+)\s*tokens\s*>\s*(\d+)\s*maximum/i)
-        // Shrink from what was sent: a replay far below a 1M budget would
-        // otherwise shrink to a budget it still fits, and nothing is dropped.
-        const sentTokens = messagesToConvert.reduce((sum: number, m: { content: unknown }) => sum + estimateTokens(m.content), 0)
-        const base = Math.min(currentReplayBudget, sentTokens)
         const shrunkBudget = counts
-          ? Math.floor(base * (Number(counts[2]) / Number(counts[1])) * 0.9)
-          : Math.floor(base * 0.5)
+          ? Math.floor(currentReplayBudget * (Number(counts[2]) / Number(counts[1])) * 0.9)
+          : Math.floor(currentReplayBudget * 0.5)
         currentReplayBudget = Math.min(shrunkBudget, modelReplayBudget())
         // A live tail is indivisible. Reissuing the same kept history only
         // spends another upstream attempt to obtain the identical overflow.
